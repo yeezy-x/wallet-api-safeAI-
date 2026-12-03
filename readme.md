@@ -1,43 +1,44 @@
 # TypeScript and Express Wallet API
 
-An Express wallet API that stores accounts in a TypeScript `Map` keyed by account ID. Requires Node.js 24 or newer.
+A small wallet service for creating accounts, depositing paise, transferring between accounts, and reading balances. It keeps accounts in a TypeScript `Map` and saves changes to a local JSON file.
 
 ## Run locally
+
+Requires Node.js 24 or newer. Run these commands from the project root:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-The API listens on port 3000 by default. Set `PORT` to override it. The project starts with an empty `data.json` file containing `[]`. The server loads accounts from that file and updates it after every successful account creation, deposit, and transfer. Set `WALLET_DATA_PATH` to use a different file. Use one server process per file.
+The API listens at `http://localhost:3000`. Use `npm run typecheck` to check TypeScript, or run `npm run build` followed by `npm start` to run the compiled server.
 
-## Wallet API contract
+## Endpoints
 
-Every balance and amount is expressed in paise. Account creation takes the starting balance in `ammount`.
-Amounts and account IDs must be positive safe integers.
-
-| Endpoint | Request | Success |
+| Method and path | JSON body | Success response |
 | --- | --- | --- |
-| `POST /api/accounts` | `{ "id": 1, "name": "Asha", "ammount": 500 }` | `201` with the account, including `balancePaise` |
-| `POST /api/accounts/:id/deposits` | `{ "amountPaise": 500 }` | `200` with `id` and the updated `balancePaise` |
-| `GET /api/accounts/:id/balance` | No body | `200` with `id` and `balancePaise` |
-| `POST /api/transfers` | `{ "fromAccountId": 1, "toAccountId": 2, "amountPaise": 250 }` | `200` with `fromAccount` and `toAccount`, each containing `id` and `balancePaise` |
+| `GET /health` | — | `200` with `{ "status": "ok" }` |
+| `POST /api/accounts` | `{ "id": 1, "name": "Asha", "ammount": 0 }` | `201` with the account |
+| `POST /api/accounts/:id/deposits` | `{ "amountPaise": 500 }` | `200` with the updated account |
+| `GET /api/accounts/:id/balance` | — | `200` with the account |
+| `POST /api/transfers` | `{ "fromAccountId": 1, "toAccountId": 2, "amountPaise": 250 }` | `200` with `fromAccount` and `toAccount` |
 
-Errors use `{ "error": "message" }`. Invalid input and same-account transfers return
-`400`. Missing accounts return `404`. Duplicate account IDs, insufficient funds, or a balance that would
-exceed JavaScript's safe integer range returns `409`. A failed transfer leaves both
-balances unchanged.
+Account responses include `id`, `name`, and `balancePaise`. Use a positive integer account ID, a nonempty name, and a nonnegative integer starting balance in the `ammount` field. Send deposit and transfer amounts as positive integers in paise. The transfer endpoint also accepts `amount` as an alias for `amountPaise`.
 
-## Try the wallet API
+Errors use `{ "error": "message" }`. Missing accounts return `404`. Duplicate account IDs, insufficient funds, and conflicting idempotency keys return `409`. A transfer to the same account returns `400`.
 
-Create two accounts and use their returned IDs. The examples use IDs 1 and 2 from a fresh server.
+## Try a transfer
+
+These examples use accounts 1 and 2. Pick unused IDs if those accounts already exist.
 
 ```sh
-curl http://localhost:3000/health
-
 curl -X POST http://localhost:3000/api/accounts \
   -H 'Content-Type: application/json' \
   -d '{"id":1,"name":"Asha","ammount":0}'
+
+curl -X POST http://localhost:3000/api/accounts \
+  -H 'Content-Type: application/json' \
+  -d '{"id":2,"name":"Ravi","ammount":0}'
 
 curl -X POST http://localhost:3000/api/accounts/1/deposits \
   -H 'Content-Type: application/json' \
@@ -45,22 +46,28 @@ curl -X POST http://localhost:3000/api/accounts/1/deposits \
 
 curl -X POST http://localhost:3000/api/transfers \
   -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: example-transfer-001' \
   -d '{"fromAccountId":1,"toAccountId":2,"amountPaise":250}'
+
 curl http://localhost:3000/api/accounts/1/balance
 curl http://localhost:3000/api/accounts/2/balance
 ```
+
+The transfer accepts an optional `Idempotency-Key` header. Retrying a successful transfer with the same key and details returns the original response without applying the transfer again, including after a restart. Use a new key for each new transfer.
+
+## Storage and concurrency
+
+The server loads `data.json` from the working directory. If the file is missing, the wallet starts empty and creates it on the first successful write. The file is ignored by Git. Each write replaces the JSON snapshot, which contains accounts and saved transfer results.
+
+The transfer handler checks the balance and saves both updated accounts synchronously. Requests within one server process cannot interleave between those steps. Run one server process per JSON file.
 
 ## Project layout
 
 ```text
 src/
-  app.ts          Express middleware and route registration
-  server.ts       Configuration, startup, and shutdown
-  storage/
-    accounts.ts   Account store and JSON persistence
-  routes/
-    accounts.ts   Account routes
-    transfers.ts  Transfer route
+  app.ts               Express setup and route registration
+  server.ts            Server startup and shutdown
+  routes/accounts.ts   Account creation, deposits, and balance reads
+  routes/transfers.ts  Transfers and idempotency
+  storage/accounts.ts  In-memory account store and JSON persistence
 ```
-
-Run `npm test` for the transfer tests. Run `npm run typecheck` to check types, `npm run build` to compile into `dist/`, and `npm start` to run the compiled server.

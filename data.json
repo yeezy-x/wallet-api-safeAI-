@@ -1,1 +1,34 @@
-[{"id":1,"name":"Asha","balancePaise":1250},{"id":2,"name":"Isha","balancePaise":2750}]
+{
+  "accounts": [
+    {
+      "id": 1,
+      "name": "Asha",
+      "balancePaise": 1000
+    },
+    {
+      "id": 2,
+      "name": "Isha",
+      "balancePaise": 3000
+    }
+  ],
+  "transfers": [
+    [
+      "example-transfer-001",
+      {
+        "fingerprint": "[1,2,250]",
+        "result": {
+          "fromAccount": {
+            "id": 1,
+            "name": "Asha",
+            "balancePaise": 1000
+          },
+          "toAccount": {
+            "id": 2,
+            "name": "Isha",
+            "balancePaise": 3000
+          }
+        }
+      }
+    ]
+  ]
+}
